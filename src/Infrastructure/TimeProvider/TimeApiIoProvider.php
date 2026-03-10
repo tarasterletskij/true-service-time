@@ -39,21 +39,21 @@ final class TimeApiIoProvider implements TimeProviderInterface
 
             $data = json_decode($response->getBody()->getContents(), true);
 
-            if (!is_array($data) || !isset($data['dateTime'], $data['timeZone'])) {
+            if (!is_array($data) || !isset($data['date'], $data['time'], $data['timeZone'])) {
                 throw new TimeProviderException(
                     'Invalid response from TimeAPI.io: missing required fields'
                 );
             }
 
-            if (!is_string($data['dateTime']) || !is_string($data['timeZone'])) {
+            if (!is_string($data['date']) || !is_string($data['time']) || !is_string($data['timeZone'])) {
                 throw new TimeProviderException(
                     'Invalid response from TimeAPI.io: invalid field types'
                 );
             }
 
             $timezone = new TimeZone($data['timeZone']);
-            $dateTime = new DateTimeImmutable($data['dateTime']);
-            $dateTime = $dateTime->setTimezone($timezone->toDateTimeZone());
+            $dateTimeString = $data['date'] . ' ' . $data['time'];
+            $dateTime = new DateTimeImmutable($dateTimeString, $timezone->toDateTimeZone());
 
             return new ServerTime($dateTime, $timezone);
         } catch (GuzzleException $e) {
@@ -68,24 +68,6 @@ final class TimeApiIoProvider implements TimeProviderInterface
                 $e->getCode(),
                 $e
             );
-        }
-    }
-
-    public function getName(): string
-    {
-        return 'TimeAPI.io';
-    }
-
-    public function isAvailable(): bool
-    {
-        try {
-            $response = $this->httpClient->get(self::BASE_URL . '/time/current/ip?ipAddress=8.8.8.8', [
-                'timeout' => 2,
-            ]);
-            
-            return $response->getStatusCode() === 200;
-        } catch (GuzzleException) {
-            return false;
         }
     }
 }

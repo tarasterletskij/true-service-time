@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace TrueServiceTime\Application\Service;
 
 use Psr\Clock\ClockInterface;
-use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 use TrueServiceTime\Application\Clock\ServerTimeClock;
 use TrueServiceTime\Domain\Interface\IpDetectorInterface;
 use TrueServiceTime\Domain\Interface\TimeProviderInterface;
@@ -19,55 +17,42 @@ use TrueServiceTime\Domain\ValueObject\IpAddress;
  */
 final class TimeService
 {
-    private readonly LoggerInterface $logger;
+    private const MAX_RETRY_ATTEMPTS = 3;
 
     public function __construct(
         private readonly TimeProviderInterface $timeProvider,
-        private readonly IpDetectorInterface $ipDetector,
-        ?LoggerInterface $logger = null
+        private readonly IpDetectorInterface $ipDetector
     ) {
-        $this->logger = $logger ?? new NullLogger();
     }
 
     /**
      * Get server time. Auto-detects IP if not provided.
-     * Falls back to system time on error.
+     * Retries up to MAX_RETRY_ATTEMPTS times on failure.
+     * 
+     * @throws IpDetectionException If IP detection fails
+     * @throws TimeProviderException If time provider fails after all retries
+     * @throws \InvalidArgumentException If provided IP address is invalid
      */
     public function getServerTime(?string $ip = null): ClockInterface
     {
-        try {
-            $ipAddress = $ip !== null 
-                ? new IpAddress($ip) 
-                : $this->ipDetector->detectExternalIp();
+        $ipAddress = $ip !== null 
+            ? new IpAddress($ip) 
+            : $this->ipDetector->detectExternalIp();
 
-            return $this->fetchTimeWithFallback($ipAddress);
-        } catch (IpDetectionException $e) {
-            $this->logger->warning('IP detection failed: {message}', ['message' => $e->getMessage()]);
-            return $this->createFallbackClock();
-        } catch (\InvalidArgumentException $e) {
-            $this->logger->warning('Invalid IP address provided: {message}', ['message' => $e->getMessage()]);
-            return $this->createFallbackClock();
+        $lastException = null;
+        
+        for ($attempt = 1; $attempt <= self::MAX_RETRY_ATTEMPTS; $attempt++) {
+            try {
+                $serverTime = $this->timeProvider->getServerTime($ipAddress);
+                return new ServerTimeClock($serverTime);
+            } catch (TimeProviderException $e) {
+                $lastException = $e;
+                if ($attempt < self::MAX_RETRY_ATTEMPTS) {
+                    continue;
+                }
+            }
         }
-    }
 
-    private function fetchTimeWithFallback(IpAddress $ipAddress): ClockInterface
-    {
-        try {
-            $serverTime = $this->timeProvider->getServerTime($ipAddress);
-            return new ServerTimeClock($serverTime);
-        } catch (TimeProviderException $e) {
-            $this->logger->warning('Time provider failed: {message}', ['message' => $e->getMessage()]);
-            return $this->createFallbackClock();
-        }
-    }
-
-    private function createFallbackClock(): ClockInterface
-    {
-        return new ServerTimeClock(
-            new \TrueServiceTime\Domain\Entity\ServerTime(
-                new \DateTimeImmutable(),
-                new \TrueServiceTime\Domain\ValueObject\TimeZone(date_default_timezone_get())
-            )
-        );
+        throw $lastException;
     }
 }

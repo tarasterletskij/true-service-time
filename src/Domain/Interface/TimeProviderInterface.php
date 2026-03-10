@@ -17,8 +17,4 @@ interface TimeProviderInterface
      * @throws TimeProviderException
      */
     public function getServerTime(IpAddress $ipAddress): ServerTime;
-
-    public function getName(): string;
-
-    public function isAvailable(): bool;
 }

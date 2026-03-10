@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace TrueServiceTime\Application\Factory;
 
 use GuzzleHttp\Client;
-use Psr\Log\LoggerInterface;
 use TrueServiceTime\Application\Service\TimeService;
 use TrueServiceTime\Domain\Interface\IpDetectorInterface;
 use TrueServiceTime\Infrastructure\IpDetector\IpApiDetector;
@@ -37,14 +36,14 @@ final class TimeServiceFactory
     /**
      * Create TimeService with default provider.
      */
-    public static function create(?Client $httpClient = null, ?LoggerInterface $logger = null): TimeService
+    public static function create(?Client $httpClient = null): TimeService
     {
         $client = $httpClient ?? self::createHttpClient();
 
         $timeProvider = new TimeApiIoProvider($client);
         $ipDetector = new IpApiDetector($client);
 
-        return new TimeService($timeProvider, $ipDetector, $logger);
+        return new TimeService($timeProvider, $ipDetector);
     }
 
     /**
@@ -53,12 +52,11 @@ final class TimeServiceFactory
     public static function createWithProvider(
         TimeProviderInterface $timeProvider,
         ?IpDetectorInterface $ipDetector = null,
-        ?Client $httpClient = null,
-        ?LoggerInterface $logger = null
+        ?Client $httpClient = null
     ): TimeService {
         $client = $httpClient ?? self::createHttpClient();
         $detector = $ipDetector ?? new IpApiDetector($client);
 
-        return new TimeService($timeProvider, $detector, $logger);
+        return new TimeService($timeProvider, $detector);
     }
 }

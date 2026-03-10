@@ -12,6 +12,7 @@ use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use Psr\Clock\ClockInterface;
 use TrueServiceTime\Application\Factory\TimeServiceFactory;
+use TrueServiceTime\Domain\Exception\TimeProviderException;
 
 class TimeServiceIntegrationTest extends TestCase
 {
@@ -19,7 +20,8 @@ class TimeServiceIntegrationTest extends TestCase
     {
         $mock = new MockHandler([
             new Response(200, [], (string) json_encode([
-                'dateTime' => '2024-03-09T21:11:00+02:00',
+                'date' => '03/09/2024',
+                'time' => '21:11',
                 'timeZone' => 'Europe/Kiev',
             ])),
         ]);
@@ -44,7 +46,8 @@ class TimeServiceIntegrationTest extends TestCase
                 'ip' => '8.8.8.8',
             ])),
             new Response(200, [], (string) json_encode([
-                'dateTime' => '2024-03-09T21:11:00+00:00',
+                'date' => '03/09/2024',
+                'time' => '21:11',
                 'timeZone' => 'UTC',
             ])),
         ]);
@@ -60,7 +63,7 @@ class TimeServiceIntegrationTest extends TestCase
         $this->assertEquals('UTC', $now->getTimezone()->getName());
     }
 
-    public function testFallbackToSystemTime(): void
+    public function testThrowsExceptionOnApiFailure(): void
     {
         $mock = new MockHandler([
             new Response(500),
@@ -70,9 +73,29 @@ class TimeServiceIntegrationTest extends TestCase
         $client = new Client(['handler' => $handlerStack]);
 
         $service = TimeServiceFactory::create($client);
-        $clock = $service->getServerTime('8.8.8.8');
 
-        $this->assertInstanceOf(ClockInterface::class, $clock);
-        $this->assertInstanceOf(DateTimeImmutable::class, $clock->now());
+        $this->expectException(TimeProviderException::class);
+        $service->getServerTime('8.8.8.8');
+    }
+
+    public function testTimeIsNotConvertedWhenTimezoneMatches(): void
+    {
+        $mock = new MockHandler([
+            new Response(200, [], (string) json_encode([
+                'date' => '03/09/2024',
+                'time' => '19:56',
+                'timeZone' => 'Europe/Kiev',
+            ])),
+        ]);
+
+        $handlerStack = HandlerStack::create($mock);
+        $client = new Client(['handler' => $handlerStack]);
+
+        $service = TimeServiceFactory::create($client);
+        $clock = $service->getServerTime('195.138.78.1');
+
+        $now = $clock->now();
+        $this->assertEquals('19:56:00', $now->format('H:i:s'));
+        $this->assertEquals('Europe/Kiev', $now->getTimezone()->getName());
     }
 }

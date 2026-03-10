@@ -11,7 +11,7 @@ Get accurate server time and timezone based on IP address using external time AP
 - PSR-20 Clock interface implementation
 - Time API provider using TimeAPI.io
 - Automatic external IP detection via ipify.org
-- Fallback to system time on API failure
+- Exception-based error handling
 - Configurable HTTP client (Guzzle)
 - Full test coverage with PHPUnit
 - PHPStan level max compliance
@@ -36,11 +36,15 @@ composer require tarasterletskij/true-service-time
 ```php
 use TrueServiceTime\Application\Factory\TimeServiceFactory;
 
-$service = TimeServiceFactory::create();
-$clock = $service->getServerTime();
+try {
+    $service = TimeServiceFactory::create();
+    $clock = $service->getServerTime();
 
-echo $clock->now()->format('Y-m-d H:i:s');
-echo $clock->now()->getTimezone()->getName();
+    echo $clock->now()->format('Y-m-d H:i:s');
+    echo $clock->now()->getTimezone()->getName();
+} catch (\Exception $e) {
+    // Handle error
+}
 ```
 
 ### With Specific IP Address
@@ -85,8 +89,8 @@ $clock = $service->getServerTime();
 
 1. **IP Detection** (if not provided): Calls ipify.org API to get external IP address
 2. **Time Retrieval**: Fetches server time from TimeAPI.io based on IP geolocation
-3. **System Fallback**: Returns system time if API fails
-4. **PSR-20 Clock**: Wraps result in `ClockInterface` implementation
+3. **PSR-20 Clock**: Wraps result in `ClockInterface` implementation
+4. **Error Handling**: Throws exceptions on failure for proper error handling
 
 ## API Services Used
 
@@ -97,19 +101,33 @@ All services are free and require no registration.
 
 ## Error Handling
 
-The package implements multi-level fallback:
+The package throws exceptions on errors for proper error handling:
 
 ```php
+use TrueServiceTime\Domain\Exception\TimeProviderException;
+use TrueServiceTime\Domain\Exception\IpDetectionException;
+
 $service = TimeServiceFactory::create();
 
-// Always returns ClockInterface, even if all APIs fail
-$clock = $service->getServerTime();
+try {
+    $clock = $service->getServerTime();
+} catch (TimeProviderException $e) {
+    // Handle time provider API failure
+} catch (IpDetectionException $e) {
+    // Handle IP detection failure
+} catch (\InvalidArgumentException $e) {
+    // Handle invalid IP address
+}
 ```
 
-- Fallback to system time on API failure
-- Timeouts: 5s for time API, 3s for IP detection
-- IP validation using filter_var()
-- Timezone validation using DateTimeZone
+**Exceptions:**
+- `TimeProviderException` - Time API failure or invalid response
+- `IpDetectionException` - IP detection API failure
+- `InvalidArgumentException` - Invalid IP address format
+
+**Timeouts:**
+- Time API: 5 seconds
+- IP detection: 3 seconds
 
 ## Testing
 

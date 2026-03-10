@@ -68,7 +68,7 @@ class TimeServiceTest extends TestCase
     }
 
 
-    public function testFallbackToSystemTimeWhenProviderFails(): void
+    public function testThrowsExceptionWhenProviderFails(): void
     {
         $provider = $this->createMock(TimeProviderInterface::class);
         $provider->method('getServerTime')
@@ -79,13 +79,54 @@ class TimeServiceTest extends TestCase
             ->willReturn(new IpAddress('8.8.8.8'));
 
         $service = new TimeService($provider, $ipDetector);
+
+        $this->expectException(TimeProviderException::class);
+        $this->expectExceptionMessage('Failed');
+        $service->getServerTime();
+    }
+
+    public function testRetriesThreeTimesBeforeThrowingException(): void
+    {
+        $provider = $this->createMock(TimeProviderInterface::class);
+        $provider->expects($this->exactly(3))
+            ->method('getServerTime')
+            ->willThrowException(new TimeProviderException('Failed'));
+
+        $ipDetector = $this->createMock(IpDetectorInterface::class);
+        $ipDetector->method('detectExternalIp')
+            ->willReturn(new IpAddress('8.8.8.8'));
+
+        $service = new TimeService($provider, $ipDetector);
+
+        $this->expectException(TimeProviderException::class);
+        $service->getServerTime();
+    }
+
+    public function testSucceedsOnSecondRetry(): void
+    {
+        $expectedDateTime = new DateTimeImmutable('2024-03-09 21:00:00');
+        $serverTime = new ServerTime($expectedDateTime, new TimeZone('UTC'));
+
+        $provider = $this->createMock(TimeProviderInterface::class);
+        $provider->expects($this->exactly(2))
+            ->method('getServerTime')
+            ->willReturnOnConsecutiveCalls(
+                $this->throwException(new TimeProviderException('Failed')),
+                $serverTime
+            );
+
+        $ipDetector = $this->createMock(IpDetectorInterface::class);
+        $ipDetector->method('detectExternalIp')
+            ->willReturn(new IpAddress('8.8.8.8'));
+
+        $service = new TimeService($provider, $ipDetector);
         $clock = $service->getServerTime();
 
         $this->assertInstanceOf(ClockInterface::class, $clock);
-        $this->assertInstanceOf(DateTimeImmutable::class, $clock->now());
+        $this->assertEquals($expectedDateTime, $clock->now());
     }
 
-    public function testFallbackToSystemTimeWhenIpDetectionFails(): void
+    public function testThrowsExceptionWhenIpDetectionFails(): void
     {
         $provider = $this->createMock(TimeProviderInterface::class);
         $provider->expects($this->never())->method('getServerTime');
@@ -95,9 +136,10 @@ class TimeServiceTest extends TestCase
             ->willThrowException(new IpDetectionException('Failed'));
 
         $service = new TimeService($provider, $ipDetector);
-        $clock = $service->getServerTime();
 
-        $this->assertInstanceOf(ClockInterface::class, $clock);
+        $this->expectException(IpDetectionException::class);
+        $this->expectExceptionMessage('Failed');
+        $service->getServerTime();
     }
 
 }
